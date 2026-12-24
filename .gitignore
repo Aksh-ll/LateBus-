@@ -221,3 +221,9 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# LateBus data files (too big for GitHub)
+/data/
+
+# Old reports and notes (kept on this computer only)
+notes/
