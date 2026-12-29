@@ -1,3 +1,4 @@
+> These results were replaced by report 09 (09-road-slowness.md).
 # LateBus: look-ahead fix and error breakdown
 
 Practice test only: Nov 25 to Dec 8, 2026. The model trains on July 10 to Nov 24. No new inputs were added, and the locked days (Dec 9 onward) were not scored. Scores are average miss in minutes (MAE, lower is better), 20 minutes before scheduled arrival.
