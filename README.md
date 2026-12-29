@@ -18,7 +18,7 @@ Average miss in minutes (lower is better), on 874,220 arrivals from Nov 25 to De
 
 LateBus had an 8.3% lower average miss than the agency's prediction. It never uses that prediction as an input.
 
-The newest input, road slowness, cut the average miss from 1.802 to 1.767 minutes and helped in both weeks. For buses more than 5 minutes late, the miss went from 4.28 to 4.20 minutes, but the agency is still better there at 3.63.
+The newest input, road slowness, cut the average miss from 1.802 to 1.767 minutes and helped in both weeks. For buses more than 5 minutes late, the miss went from 4.28 to 4.20 minutes, but the agency is still better there at 3.62.
 
 These two weeks are also used to choose what goes into the model, so this is a practice score. The final test will use days from Dec 24, 2026 onward.
 
@@ -49,19 +49,63 @@ These two weeks are also used to choose what goes into the model, so this is a p
 - All test days so far are in late November and December.
 - Weather did not improve an early version, so it is not used yet.
 
-## Run it
+## How to run
 
-The raw data is not included because of its size.
+Tested with Python 3.14, pandas 3.1, pyarrow 27, LightGBM 4.7 and scikit-learn 1.10 on Windows.
+
+### Quick check (no data needed)
+
+This installs the packages and runs seven small made-up examples of the road slowness input.
 
 ```
-pip install pandas pyarrow lightgbm scikit-learn
-python prepare_days.py <raw folder> <cleaned folder>
+git clone https://github.com/Aksh-ll/LateBus-.git
+cd LateBus-
+python -m pip install pandas pyarrow lightgbm scikit-learn
 python test_road_slowness.py
-python save_model.py <cleaned folder> 2026-11-25
+```
+
+It should print `all 7 tests passed`.
+
+### Full run (13 GB download)
+
+**Before you start:** do not run this inside a synced folder like OneDrive, Dropbox or iCloud Drive, or it will try to upload all 13 GB. Have at least 15 GB of free disk space. It was built on a computer with 16 GB of memory.
+
+After the quick check, run these from the project folder, in this order. In Windows PowerShell, type `curl.exe` instead of `curl`.
+
+**1. Download the timetables.** The file names matter: the date is the first day each timetable was used.
+
+```
+curl -f --create-dirs https://files.mobilitydatabase.org/mdb-403/mdb-403-202605230008/mdb-403-202605230008.zip -o data/dayton_gtfs_2026-05-24_v325.zip
+curl -f --create-dirs https://files.mobilitydatabase.org/mdb-403/mdb-403-202607300121/mdb-403-202607300121.zip -o data/dayton_gtfs_2026-05-24_v326.zip
+curl -f --create-dirs https://files.mobilitydatabase.org/mdb-403/mdb-403-202609090018/mdb-403-202609090018.zip -o data/dayton_gtfs_2026-09-06.zip
+curl -f --create-dirs https://files.mobilitydatabase.org/mdb-403/mdb-403-202611120032/mdb-403-202611120032.zip -o data/dayton_gtfs_2026-11-15.zip
+```
+
+**2. Download 153 days of live predictions**, about 85 MB each. Each command downloads a range of dates and names the files `dayton_YYYY-MM-DD.parquet`.
+
+```
+curl -f --create-dirs --remove-on-error "http://parquet.gtfsrt.io/trip_updates/date=2026-07-[10-31]/base64url=aHR0cHM6Ly9yaWRldGltZS5ncmVhdGVyZGF5dG9ucnRhLm9yZy9ndGZzcnQvdHJpcHM/data.parquet" -o "data/raw/dayton_2026-07-#1.parquet"
+curl -f --create-dirs --remove-on-error "http://parquet.gtfsrt.io/trip_updates/date=2026-[08-11]-[01-31]/base64url=aHR0cHM6Ly9yaWRldGltZS5ncmVhdGVyZGF5dG9ucnRhLm9yZy9ndGZzcnQvdHJpcHM/data.parquet" -o "data/raw/dayton_2026-#1-#2.parquet"
+curl -f --create-dirs --remove-on-error "http://parquet.gtfsrt.io/trip_updates/date=2026-12-[01-09]/base64url=aHR0cHM6Ly9yaWRldGltZS5ncmVhdGVyZGF5dG9ucnRhLm9yZy9ndGZzcnQvdHJpcHM/data.parquet" -o "data/raw/dayton_2026-12-#1.parquet"
+```
+
+The second command shows a 404 error for Sep 31 and Nov 31, which do not exist. That is expected. If a download stops partway, delete the last file in `data/raw`, then change the dates in the command to carry on from that day.
+
+**3. Prepare, train and score.**
+
+```
+python prepare_days.py data/raw data/clean
+python save_model.py data/clean 2026-11-25
 python test_new_days.py
 ```
 
-`save_model.py` trains on days before the date given. `test_new_days.py` reads the cleaned days from `data/clean` and scores the saved model on the two practice weeks. The timetable zip files go in `data/`. `compare_road.py` compares the model with and without road slowness.
+- `prepare_days.py` makes one small table per day, at roughly 6 seconds per day.
+- `save_model.py` trains on the days before Nov 25 and saves the model in `models`. This took about 6 minutes.
+- `test_new_days.py` scores the practice test, Nov 25 to Dec 8. "Our model" under "buses with an ID (main score)" should be about 1.767.
+
+The download ends on Dec 9 because the archive's days run from 7 PM to 7 PM Eastern in winter, so the evening of Dec 8 is in the Dec 9 file. Nothing after Dec 8 is scored.
+
+Run `test_new_days.py` with nothing after it, as shown. Adding `final` runs the final test, which is being saved until all choices are made.
 
 ## Next
 
@@ -72,6 +116,6 @@ python test_new_days.py
 
 ## Data
 
-Live predictions come from the [gtfsrt.io](https://gtfsrt.io) archive. Timetables come from Greater Dayton RTA's published GTFS files.
+Live predictions come from the [gtfsrt.io](https://gtfsrt.io) archive. Timetables are Greater Dayton RTA's published GTFS files, saved by the [Mobility Database](https://mobilitydatabase.org/feeds/gtfs/mdb-403). The RTA's own link only offers the current timetable, so the older versions come from there.
 
 This is a student project and is not affiliated with Greater Dayton RTA.
