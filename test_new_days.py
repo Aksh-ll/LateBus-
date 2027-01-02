@@ -1,7 +1,8 @@
 """Test the saved model on days after its training ended.
 
-Usage: python test_new_days.py          practice test only
-       python test_new_days.py final    the locked test, for when all choices are made
+Usage: python test_new_days.py               practice test only
+       python test_new_days.py 2026-12-20    one day before the final test, to check the script works
+       python test_new_days.py final         the final test, for when all choices are made
 """
 import json
 import sys
@@ -10,7 +11,30 @@ from pathlib import Path
 import lightgbm as lgb
 import pandas as pd
 
-from train_month import PRACTICE_END, TZ, add_features, load
+from road_slowness import ROAD_FEATURES, add_road, load_paths
+from train_month import PRACTICE_END, TZ, build_files
+
+FINAL_START = "2026-12-24"  # never load these days except for the final test
+
+
+def midnight(day):
+    return pd.Timestamp(day, tz=TZ).timestamp()
+
+
+def pick_days(choice, trained_until):
+    """First and last moment to score, and the first and last file needed for that."""
+    day_before = pd.Timestamp(trained_until, unit="s").normalize() - pd.Timedelta(days=1)
+    if choice == "":
+        return trained_until, midnight(PRACTICE_END), day_before, pd.Timestamp(PRACTICE_END)
+    if choice == "final":
+        return midnight(FINAL_START), float("inf"), pd.Timestamp(FINAL_START) - pd.Timedelta(days=1), pd.Timestamp.max
+    day = pd.Timestamp(choice)
+    if day >= pd.Timestamp(FINAL_START):
+        sys.exit(f"{choice} is part of the final test, so it cannot be checked on its own")
+    next_day = day + pd.Timedelta(days=1)
+    # files end in the evening, so the next file holds the rest of this day
+    last_file = min(next_day, pd.Timestamp(FINAL_START) - pd.Timedelta(days=1))
+    return midnight(day), midnight(next_day), day - pd.Timedelta(days=1), last_file
 
 
 def main():
@@ -19,22 +43,20 @@ def main():
     trained_until = info["trained_until"]
 
     # start one file early, only to know how late buses were running just before the test
-    files = sorted([*Path("data/clean").glob("dayton_*.parquet"), *Path("data/new_days").glob("dayton_*.parquet")],
-                   key=lambda p: p.stem)
-    first_day = pd.Timestamp(trained_until, unit="s").normalize() - pd.Timedelta(days=1)
-    files = [p for p in files if pd.Timestamp(p.stem.split("_")[1]) >= first_day]
-    final = len(sys.argv) > 1 and sys.argv[1] == "final"
-    if not final:
-        files = [p for p in files if p.stem.split("_")[1] <= PRACTICE_END]
-    data = add_features(load(files))
+    start, end, first_file, last_file = pick_days(sys.argv[1] if len(sys.argv) > 1 else "", trained_until)
+    files = {p.stem: p for folder in ("data/new_days", "data/clean") for p in Path(folder).glob("dayton_*.parquet")}
+    files = [files[name] for name in sorted(files) if first_file <= pd.Timestamp(name.split("_")[1]) <= last_file]
+    if not files:
+        sys.exit("no cleaned files for these days")
+    paths = load_paths()
+    data = build_files(files, lambda batch, arrivals: add_road(batch, arrivals, paths), ROAD_FEATURES)
 
     # only predictions made after everything the model has seen
     test = data[data["predict_at"] > trained_until].copy()
-    locked = pd.Timestamp(PRACTICE_END, tz=TZ).timestamp()
-    test = test[test["predict_at"] >= locked] if final else test[test["predict_at"] < locked]
+    test = test[(test["predict_at"] >= start) & (test["predict_at"] < end)]
     if test.empty:
-        sys.exit("no days to test: the saved model already trained on the practice days")
-    test["route_id"] = pd.Categorical(test["route_id"], categories=info["routes"])
+        sys.exit("no days to test: the saved model already trained on these days")
+    test["route_id"] = pd.Categorical(test["route_id"].astype(str), categories=info["routes"])
 
     guesses = pd.DataFrame({
         "always on time": 0.0,
@@ -45,7 +67,7 @@ def main():
     }, index=test.index)
     misses = guesses.sub(test["delay"], axis=0).abs()
 
-    times = pd.to_datetime(test["scheduled_time"], unit="s", utc=True).dt.tz_convert(TZ)
+    times = pd.to_datetime(test["predict_at"] + 20 * 60, unit="s", utc=True).dt.tz_convert(TZ)
     print(f"from {times.min()} to {times.max()}\naverage miss in minutes (lower is better)")
     main_group = test["has_id"] & ~test["fake"]
     groups = {

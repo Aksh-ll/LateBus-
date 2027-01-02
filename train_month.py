@@ -64,21 +64,32 @@ def add_features(arrivals):
     return data
 
 
-def build(folder, first_day="", last_day="9999"):
-    """Make the table of clues in small batches, reading one extra day on each side."""
+def build(folder, first_day="", last_day="9999", extra=None, extra_columns=()):
+    """Make the table of clues from every cleaned day in a folder."""
     files = [p for p in sorted(Path(folder).glob("dayton_*.parquet")) if first_day <= p.stem.split("_")[1] <= last_day]
+    return build_files(files, extra, extra_columns)
+
+
+def build_files(files, extra=None, extra_columns=()):
+    """Work in small batches of days, reading one extra day on each side.
+
+    `extra` can be a function that adds more columns, like the road slowness clue.
+    """
     starts = [pd.Timestamp(p.stem.split("_")[1], tz="UTC").timestamp() for p in files]
     parts = []
     for i in range(0, len(files), DAYS_PER_BATCH):
         end = i + DAYS_PER_BATCH
-        batch = add_features(load(files[max(0, i - 1):end + 1]))
+        arrivals = load(files[max(0, i - 1):end + 1])
+        batch = add_features(arrivals)
         if i > 0:
             batch = batch[batch["predict_at"] >= starts[i]]
         if end < len(files):
             batch = batch[batch["predict_at"] < starts[end]]
+        if extra:
+            batch = extra(batch, arrivals)
         numbers = [f for f in FEATURES if f != "route_id"] + ["delay", "dayton_delay"]
         batch[numbers] = batch[numbers].astype("float32")
-        parts.append(batch[FEATURES + ["delay", "dayton_delay", "has_id", "fake", "arrival_time", "predict_at"]])
+        parts.append(batch[FEATURES + list(extra_columns) + ["delay", "dayton_delay", "has_id", "fake", "arrival_time", "predict_at"]])
     data = pd.concat(parts, ignore_index=True)
     data["route_id"] = data["route_id"].astype("category")
     return data
