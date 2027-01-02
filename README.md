@@ -25,7 +25,7 @@ These two weeks are also used to choose what goes into the model, so this is a p
 ## How it works
 
 1. **Collect:** daily files of archived live predictions for Greater Dayton RTA, from July 10, 2026 onward.
-2. **Clean:** millions of repeated predictions become one row per bus per stop.
+2. **Clean:** over a billion rows of repeated predictions become one row per bus per stop.
 3. **Find the delay:** the feed's last prediction, made within 2 minutes of the arrival, stands in for the actual time. The scheduled time comes from the published timetable.
 4. **Train:** a LightGBM model learns from about 8.7 million past arrivals.
 5. **Test:** always on later days than it was trained on.
